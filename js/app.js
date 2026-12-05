@@ -127,7 +127,7 @@
     const host = document.querySelector(".toast-host"); if (!host) return;
     const id = "t" + Date.now(); if (act) toastActs[id] = act;
     host.innerHTML = `<div class="toast ${err ? "t-err" : ""}" role="status">${ic(icon, "ic-sm")}<span>${esc(msg)}</span>${actLabel ? `<button class="t-act" data-act="toastAct" data-id="${id}">${esc(actLabel)}</button>` : ""}</div>`;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { host.innerHTML = ""; }, CAPTURE ? 60000 : 4500);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { const h = document.querySelector(".toast-host"); if (h) h.innerHTML = ""; }, CAPTURE ? 60000 : 3000);
   }
   function sessionExpired(retry) {
     dialog({ icon: "lock", tone: "warn", title: t("sessionTitle"), body: t("sessionBody"), actions: `<button class="btn btn-primary" data-act="signIn">${esc(t("signInAgain"))}</button>` });
@@ -239,6 +239,7 @@
       ${DEMO.gpsfail ? `<div class="banner" style="background:var(--warning-tint);color:var(--warning)">${ic("location_on", "ic-sm")}<span><b>${esc(t("locUnavailTitle"))}.</b> ${esc(t("locUnavailBody"))}</span></div>` : ""}
       <div class="mapwrap" id="mapwrap" style="flex:1"><div id="maplayer" style="position:absolute;left:0;top:0;width:${MAP_SIZE}px;height:${MAP_SIZE}px">${mapSVG(MAP_SIZE)}${me}${pins}</div>
         <div class="legend" aria-hidden="true">${legend}</div>
+        <div class="map-zoom" style="bottom:${(sel ? 150 : 16) + 60}px"><button data-act="zoomIn" aria-label="Zoom in">${ic("add")}</button><button data-act="zoomOut" aria-label="Zoom out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="2" rx="1"/></svg></button></div>
         <button class="map-fab" style="bottom:${sel ? 150 : 16}px" data-act="recentre" aria-label="${esc(t("recentre"))}">${ic("my_location")}</button>
         ${sel ? `<div style="position:absolute;left:12px;right:12px;bottom:12px">${card(sel)}</div>` : ""}
       </div></div>${tabbar("home")}`;
@@ -246,16 +247,33 @@
   function mountMap() {
     const wrap = document.getElementById("mapwrap"), layer = document.getElementById("maplayer"); if (!wrap) return;
     const W = wrap.clientWidth, H = wrap.clientHeight, sc = MAP_SIZE / 1000;
-    if (!UI.mapPan) UI.mapPan = { x: W / 2 - D.me.x * sc, y: H / 2.4 - D.me.y * sc };
-    const clamp = () => { UI.mapPan.x = Math.min(0, Math.max(W - MAP_SIZE, UI.mapPan.x)); UI.mapPan.y = Math.min(0, Math.max(H - MAP_SIZE, UI.mapPan.y)); };
-    const apply = () => { clamp(); layer.style.transform = `translate(${UI.mapPan.x}px, ${UI.mapPan.y}px)`; };
+    const minZ = Math.max(W / MAP_SIZE, H / MAP_SIZE), maxZ = 2.5;
+    if (!UI.mapZoom) UI.mapZoom = 1;
+    if (!UI.mapPan) UI.mapPan = { x: W / 2 - D.me.x * sc * UI.mapZoom, y: H / 2.4 - D.me.y * sc * UI.mapZoom };
+    const clamp = () => { const z = UI.mapZoom = Math.min(maxZ, Math.max(minZ, UI.mapZoom)); const s = MAP_SIZE * z; UI.mapPan.x = Math.min(0, Math.max(W - s, UI.mapPan.x)); UI.mapPan.y = Math.min(0, Math.max(H - s, UI.mapPan.y)); };
+    const apply = () => { clamp(); layer.style.transformOrigin = "0 0"; layer.style.transform = `translate(${UI.mapPan.x}px, ${UI.mapPan.y}px) scale(${UI.mapZoom})`; layer.style.setProperty("--inv", 1 / UI.mapZoom); };
+    const zoomAt = (newZ, cx, cy) => { const oldZ = UI.mapZoom; newZ = Math.min(maxZ, Math.max(minZ, newZ)); UI.mapPan.x = cx - (cx - UI.mapPan.x) * (newZ / oldZ); UI.mapPan.y = cy - (cy - UI.mapPan.y) * (newZ / oldZ); UI.mapZoom = newZ; apply(); };
+    MAP_ZOOM.by = (f) => zoomAt(UI.mapZoom * f, W / 2, H / 2);
     apply();
-    let start = null, moved = false;
-    wrap.addEventListener("pointerdown", (e) => { if (e.target.closest(".card, .map-fab")) return; start = { x: e.clientX, y: e.clientY, px: UI.mapPan.x, py: UI.mapPan.y }; moved = false; });
-    wrap.addEventListener("pointermove", (e) => { if (!start) return; const dx = e.clientX - start.x, dy = e.clientY - start.y; if (Math.abs(dx) + Math.abs(dy) > 6) moved = true; UI.mapPan.x = start.px + dx; UI.mapPan.y = start.py + dy; apply(); });
-    const end = () => { start = null; }; wrap.addEventListener("pointerup", end); wrap.addEventListener("pointerleave", end);
-    wrap.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+    const pts = new Map(); let drag = null, pinch = null, moved = false;
+    const local = (e) => { const r = wrap.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    wrap.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".card, .map-fab, .map-zoom")) return;
+      pts.set(e.pointerId, local(e)); moved = false;
+      if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, px: UI.mapPan.x, py: UI.mapPan.y };
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: UI.mapZoom }; drag = null; }
+    });
+    wrap.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, local(e));
+      if (pinch && pts.size >= 2) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch.d > 0) { zoomAt(pinch.z * d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2); moved = true; } return; }
+      if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 6) moved = true; UI.mapPan.x = drag.px + dx; UI.mapPan.y = drag.py + dy; apply(); }
+    });
+    const end = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (pts.size === 0) drag = null; else if (pts.size === 1) { const p = [...pts.values()][0]; const r = wrap.getBoundingClientRect(); drag = { x: p.x + r.left, y: p.y + r.top, px: UI.mapPan.x, py: UI.mapPan.y }; } };
+    ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => wrap.addEventListener(ev, end));
+    wrap.addEventListener("wheel", (e) => { e.preventDefault(); const p = local(e); zoomAt(UI.mapZoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), p.x, p.y); }, { passive: false });
+    wrap.addEventListener("click", (e) => { if (e.target.closest(".map-zoom, .map-fab")) { moved = false; return; } if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
   }
+  const MAP_ZOOM = { by: () => {} };
 
   /* ---- S-07 Photo Capture ---- */
   function newReportState() { return { photo: null, cat: null, pin: null, pinSet: false, note: "", noteOpen: false, sending: false, gpsLoading: false }; }
@@ -590,7 +608,9 @@
     resumeDraft: () => { if (P.draft) { UI.report = Object.assign(newReportState(), P.draft, { sending: false }); UI.cam = { mode: "demo" }; P.draft = null; save(); go("details"); } else go("camera"); },
     // map
     pin: (el) => { UI.mapSel = +el.dataset.id; render(); },
-    recentre: () => { UI.mapPan = null; render(); },
+    recentre: () => { UI.mapPan = null; UI.mapZoom = 1; render(); },
+    zoomIn: () => MAP_ZOOM.by(1.3),
+    zoomOut: () => MAP_ZOOM.by(1 / 1.3),
     // report flow
     startReport: () => {
       if (P.draft) {
