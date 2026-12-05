@@ -198,7 +198,7 @@ img { display: block; max-width: 100%; }
 
 /* step indicator */
 .steps { display: flex; align-items: flex-start; justify-content: center; gap: 0; padding: var(--s2) var(--s4) var(--s3); }
-.step { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; font-size: 12px; font-weight: 600; color: var(--text-2); text-align: center; line-height: 15px; }
+.step { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100px; font-size: 12px; font-weight: 600; color: var(--text-2); text-align: center; line-height: 15px; }
 .step .n { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--border-strong); display: grid; place-items: center; font-size: 13px; background: var(--surface); }
 .step.done .n { background: var(--secondary); border-color: var(--secondary); color: #fff; }
 .step.now .n { background: var(--primary); border-color: var(--primary); color: #fff; }
