@@ -7,7 +7,7 @@
 
   /* ---------------- persistent state ---------------- */
   function fresh() {
-    return { lang: "en", onboarded: false, myUpvotes: [], notif: true, nextId: 1042, draft: null, queued: [],
+    return { lang: "en", onboarded: false, profile: { name: "Hamza Ali", area: "gulberg" }, myUpvotes: [], notif: true, nextId: 1042, draft: null, queued: [],
       reports: JSON.parse(JSON.stringify(D.reports)), filters: emptyFilters(), sort: "nearest" };
   }
   function emptyFilters() { return { q: "", cats: [], statuses: [], area: "" }; }
@@ -70,7 +70,7 @@
   }
 
   /* ---------------- UI (session) state ---------------- */
-  const UI = { feedReady: false, wtIdx: 0, mapSel: 1041, mapPan: null, report: null, cam: null, issueReady: {}, myFilter: "all", faqOpen: { q1: true }, faqQ: "", fd: null, langFlash: false, dupDismissed: false };
+  const UI = { myReady: false, feedReady: false, wtIdx: 0, mapSel: 1041, mapPan: null, report: null, cam: null, issueReady: {}, myFilter: "all", faqOpen: { q1: true }, faqQ: "", fd: null, langFlash: false, dupDismissed: false };
   let navDepth = 0;
 
   /* ---------------- router ---------------- */
@@ -232,7 +232,7 @@
   S.map = () => {
     const sc = MAP_SIZE / 1000, list = feedList();
     const sel = byId(UI.mapSel);
-    const pins = list.map((r) => `<button class="pin pin-${r.status} ${sel && sel.id === r.id ? "sel" : ""}" style="left:${r.x * sc}px;top:${r.y * sc}px" data-act="pin" data-id="${r.id}" aria-label="${esc(L(r.title) + ", " + t("st_" + r.status))}"><span class="head">${ic(catIcon(r.cat))}</span></button>`).join("");
+    const pins = (UI.feedReady ? list : []).map((r) => `<button class="pin pin-${r.status} ${sel && sel.id === r.id ? "sel" : ""}" style="left:${r.x * sc}px;top:${r.y * sc}px" data-act="pin" data-id="${r.id}" aria-label="${esc(L(r.title) + ", " + t("st_" + r.status))}"><span class="head">${ic(catIcon(r.cat))}</span></button>`).join("");
     const me = DEMO.gpsfail ? "" : `<span class="me-dot" style="left:${D.me.x * sc}px;top:${D.me.y * sc}px" aria-label="You are here"></span>`;
     const legend = D.statuses.map((s) => `<span><i style="background:${{ reported: "#4B5663", validated: "#0E7C6B", escalated: "#A86400", inprogress: "#0D5690", resolved: "#1E7B34" }[s]}"></i>${esc(t("st_" + s))}</span>`).join("");
     return `<div class="screen">${homeHeader("map")}${offlineBanner()}
@@ -241,10 +241,13 @@
         <div class="legend" aria-hidden="true">${legend}</div>
         <div class="map-zoom" style="bottom:${(sel ? 150 : 16) + 60}px"><button data-act="zoomIn" aria-label="Zoom in">${ic("add")}</button><button data-act="zoomOut" aria-label="Zoom out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="2" rx="1"/></svg></button></div>
         <button class="map-fab" style="bottom:${sel ? 150 : 16}px" data-act="recentre" aria-label="${esc(t("recentre"))}">${ic("my_location")}</button>
-        ${sel ? `<div style="position:absolute;left:12px;right:12px;bottom:12px">${card(sel)}</div>` : ""}
+        ${UI.feedReady && sel && !DEMO.empty ? `<div style="position:absolute;left:12px;right:12px;bottom:12px">${card(sel)}</div>` : ""}
+        ${!UI.feedReady ? `<div class="map-overlay" role="status" aria-busy="true"><span class="spinner"></span>${esc(t("mapLoading"))}</div>` : ""}
+        ${UI.feedReady && DEMO.empty ? `<div class="map-empty"><b>${esc(t("emptyFeedTitle"))}</b><span class="caption">${esc(t("emptyFeedBody"))}</span><button class="btn btn-primary" style="min-height:44px" data-act="startReport">${esc(t("reportIssue"))}</button></div>` : ""}
       </div></div>${tabbar("home")}`;
   };
   function mountMap() {
+    if (!UI.feedReady) setTimeout(() => { UI.feedReady = true; if (parse().name === "map") render(); }, DEMO.slow ? 2500 : 650);
     const wrap = document.getElementById("mapwrap"), layer = document.getElementById("maplayer"); if (!wrap) return;
     const W = wrap.clientWidth, H = wrap.clientHeight, sc = MAP_SIZE / 1000;
     const minZ = Math.max(W / MAP_SIZE, H / MAP_SIZE), maxZ = 2.5;
@@ -465,7 +468,9 @@
     const list = mine.filter((r) => f === "all" || (f === "resolved" ? r.status === "resolved" : r.status !== "resolved"));
     const chips = [["all", t("all")], ["progress", t("inProgress")], ["resolved", t("resolved")]].map(([k, l]) => `<button class="filter-chip" aria-pressed="${f === k}" data-act="myFilter" data-k="${k}">${esc(l)}</button>`).join("");
     let body;
-    if (!mine.length && !q.length) body = `<div class="state-block"><div class="art art-neutral">${ic("assignment")}</div><h2>${esc(t("myEmptyTitle"))}</h2><p>${esc(t("myEmptyBody"))}</p><button class="btn btn-primary" data-act="startReport">${ic("photo_camera", "ic-sm")}${esc(t("reportIssue"))}</button></div>`;
+    if (!UI.myReady) body = `<div class="feed" aria-busy="true">${skeletonCards(3)}</div>`;
+    else if (DEMO.servererr) body = `<div class="state-block" role="alert"><div class="art art-error">${ic("cloud_off")}</div><h2>${esc(t("myErrTitle"))}</h2><p>${esc(t("feedErrBody"))}</p><button class="btn btn-primary" data-act="retryMy">${ic("refresh", "ic-sm")}${esc(t("retry"))}</button></div>`;
+    else if (!mine.length && !q.length) body = `<div class="state-block"><div class="art art-neutral">${ic("assignment")}</div><h2>${esc(t("myEmptyTitle"))}</h2><p>${esc(t("myEmptyBody"))}</p><button class="btn btn-primary" data-act="startReport">${ic("photo_camera", "ic-sm")}${esc(t("reportIssue"))}</button></div>`;
     else body = `<div class="feed">${q.map((r) => `<div class="card"><img class="thumb" src="${photoSrc(r.photo)}" alt=""><div class="info"><div><span class="chip st-escalated">${ic("sync")}${esc(P.lang === "ur" ? "بھیجنے کا انتظار" : "Waiting to send")}</span></div><div class="ttl">${esc(L(r.title))}</div><div class="meta">${ic("wifi_off")}${esc(t("queuedTitle"))}</div></div></div>`).join("")}
       ${list.length ? list.map((r) => card(r, { act: "openTimeline" })).join("") : `<p class="caption center-text" style="padding:24px">${esc(t("myFilterEmpty"))}</p>`}</div>`;
     return `<div class="screen"><div class="home-header"><h1 class="h1">${esc(t("myReports"))}</h1><div class="chip-wrap" style="margin-top:10px">${chips}</div></div>${offlineBanner()}<div class="scroll">${body}</div></div>${tabbar("my")}`;
@@ -523,17 +528,19 @@
   }
 
   /* ---- S-16 Profile & Settings ---- */
+  const displayName = () => (P.profile.name === "Hamza Ali" && P.lang === "ur" ? "حمزہ علی" : P.profile.name);
+  const initials = () => P.profile.name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?";
   S.profile = () => {
     const mine = P.reports.filter((r) => r.mine && !r.retracted).length;
     const curLang = P.lang === "ur" ? "اردو" : "English";
     const row = (icn, label, act, extra = "", cls = "") => `<button class="row ${cls}" data-act="${act}">${ic(icn)}<span>${esc(label)}</span>${extra || ic("chevron_right", "chev flip-rtl")}</button>`;
     return `<div class="screen">${UI.langFlash ? `<div class="banner banner-success" role="status">${ic("check_circle", "ic-sm")}<span>${esc(t("langChanged"))}</span></div>` : ""}
       <div class="home-header"><h1 class="h1">${esc(t("profile"))}</h1></div><div class="scroll"><div class="pad stack">
-      <div class="list" style="display:flex;align-items:center;gap:14px;padding:16px"><span class="avatar">${D.me.initials}</span><div><div class="h2">${P.lang === "ur" ? "حمزہ علی" : "Hamza Ali"}</div><div class="caption">${esc(t("city"))} · ${esc(t("contrib", mine, P.myUpvotes.length + 11))}</div></div></div>
-      <div class="list">${row("edit", t("editProfile"), "notYet")}${row("location_city", t("changeCity"), "changeCity", `<span class="val">${esc(t("city"))}</span>${ic("chevron_right", "chev flip-rtl")}`)}
+      <div class="list" style="display:flex;align-items:center;gap:14px;padding:16px"><span class="avatar">${esc(initials())}</span><div><div class="h2">${esc(displayName())}</div><div class="caption">${esc((area(P.profile.area) || {})[P.lang] || t("city"))} · ${esc(t("contrib", mine, P.myUpvotes.length + 11))}</div></div></div>
+      <div class="list">${row("edit", t("editProfile"), "editProfile")}${row("location_city", t("changeCity"), "changeCity", `<span class="val">${esc(t("city"))}</span>${ic("chevron_right", "chev flip-rtl")}`)}
         <button class="row" data-act="langSheet">${ic("translate")}<span>${esc(t("language"))} — <b>${curLang}</b></span>${ic("chevron_right", "chev flip-rtl")}</button>
         <div class="row">${ic("notifications")}<span id="notif-lbl">${esc(t("pushNotif"))}</span><button class="switch" role="switch" aria-labelledby="notif-lbl" aria-checked="${P.notif}" data-act="notif"></button></div></div>
-      <div class="list">${row("play_circle", t("walkthrough"), "replayWt")}${row("help", t("faq"), "nav")}${row("privacy_tip", t("privacy"), "notYet")}</div>
+      <div class="list">${row("play_circle", t("walkthrough"), "replayWt")}${row("help", t("faq"), "nav")}${row("privacy_tip", t("privacy"), "privacy")}</div>
       <div class="list">${row("logout", t("logout"), "logout", "", "danger")}</div>
       <p class="caption center-text">CityPulse · Phase 4 prototype · v0.4</p></div></div></div>${tabbar("profile")}`.replace('data-act="nav">', 'data-act="nav" data-to="faq">');
   };
@@ -677,6 +684,22 @@
     },
     changeCity: () => sheet(t("cityTitle"), `<div role="radiogroup">${[["Faisalabad", 1], ["Lahore", 0], ["Islamabad", 0], ["Gujrat", 0]].map(([c, on]) => `<button class="radio-row" role="radio" aria-checked="${!!on}" ${on ? 'data-act="closeOverlay"' : 'aria-disabled="true"'}><span class="rb"></span>${c === "Faisalabad" ? esc(t("city")) : c}${on ? "" : `<span class="caption" style="margin-inline-start:auto">${esc(t("comingSoon"))}</span>`}</button>`).join("")}</div>`),
     notYet: () => toast(t("notInPrototype"), "info"),
+    retryMy: () => { DEMO.servererr = false; syncDemoPanel(); UI.myReady = false; render(); },
+    editProfile: () => {
+      UI.pfArea = P.profile.area;
+      sheet(t("editProfile"), `<div class="stack" style="margin-top:8px">
+        <div class="field"><label for="pf-name">${esc(t("pfName"))}</label><div class="input" id="pf-wrap"><input id="pf-name" autocomplete="name" maxlength="40" value="${esc(P.profile.name)}"></div><div class="field-msg err" id="pf-err" hidden>${ic("error")}<span>${esc(t("pfNameErr"))}</span></div></div>
+        <div class="field"><label>${esc(t("pfPhone"))}</label><div class="input disabled">${ic("lock", "ic-sm")}<span style="flex:1;direction:ltr;text-align:start">+92 300 1234567</span><span class="chip st-validated">${ic("verified")}${esc(t("pfVerified"))}</span></div><div class="caption">${esc(t("pfPhoneNote"))}</div></div>
+        <div class="field"><label>${esc(t("pfArea"))}</label><div class="chip-wrap" role="radiogroup">${D.areas.map((a) => `<button class="filter-chip" style="height:40px" role="radio" aria-pressed="${a.id === UI.pfArea}" data-act="pfArea" data-id="${a.id}">${esc(a[P.lang])}</button>`).join("")}</div></div>
+        <button class="btn btn-primary" data-act="pfSave">${esc(t("pfSave"))}</button><button class="btn btn-text" style="align-self:center" data-act="closeOverlay">${esc(t("cancel"))}</button></div>`);
+    },
+    pfArea: (el) => { UI.pfArea = el.dataset.id; el.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", b === el)); },
+    pfSave: () => {
+      const inp = document.getElementById("pf-name"); const v = (inp.value || "").trim().replace(/\s+/g, " ");
+      if (!/^[\p{L}][\p{L} .'-]{1,39}$/u.test(v)) { document.getElementById("pf-wrap").classList.add("err"); document.getElementById("pf-err").hidden = false; inp.setAttribute("aria-invalid", "true"); inp.focus(); return; }
+      P.profile = { name: v, area: UI.pfArea || P.profile.area }; save(); closeOverlay(true); render(); toast(t("pfSaved"), "check_circle");
+    },
+    privacy: () => sheet(t("privacy"), `<div class="caption" style="margin-bottom:8px">${esc(t("ppUpdated"))}</div>${[1, 2, 3, 4, 5, 6].map((i) => `<h3 class="h2" style="font-size:16px;margin-top:12px">${esc(t("pp" + i + "h"))}</h3><p class="muted" style="font-size:15px">${esc(t("pp" + i))}</p>`).join("")}<button class="btn btn-primary" style="margin-top:16px" data-act="closeOverlay">${esc(t("ok"))}</button>`),
     logout: () => dialog({ icon: "logout", tone: "error", title: t("logoutTitle"), body: t("logoutBody"), actions: `<button class="btn btn-primary" style="background:var(--error)" data-act="logoutYes">${esc(t("logoutYes"))}</button><button class="btn btn-secondary" data-act="closeOverlay">${esc(t("cancel"))}</button>` }),
     logoutYes: () => { closeOverlay(true); P.onboarded = false; save(); UI.wtIdx = 0; go("welcome"); },
     faqT: (el) => { UI.faqOpen[el.dataset.k] = !UI.faqOpen[el.dataset.k]; render(); },
@@ -684,7 +707,7 @@
 
   /* ---------------- render ---------------- */
   function applyLang() { document.documentElement.lang = P.lang; document.documentElement.dir = P.lang === "ur" ? "rtl" : "ltr"; document.title = P.lang === "ur" ? "سٹی پلس" : "CityPulse"; }
-  const MOUNT = { home: mountHome, map: mountMap, camera: mountCamera, details: mountDetails, issue: mountIssue, search: mountSearch, faq: mountFaq };
+  const MOUNT = { my: () => { if (!UI.myReady) setTimeout(() => { UI.myReady = true; if (parse().name === "my") render(); }, DEMO.slow ? 2500 : 450); }, home: mountHome, map: mountMap, camera: mountCamera, details: mountDetails, issue: mountIssue, search: mountSearch, faq: mountFaq };
   function render() {
     const { name, arg } = parse();
     if (!P.onboarded && name !== "welcome") { location.replace("#/welcome"); return; }
@@ -731,7 +754,7 @@
 
   /* ---------------- boot ---------------- */
   if (CAPTURE) document.documentElement.classList.add("capture");
-  if (qs.get("feedReady") === "0") UI.feedReady = false; else if (CAPTURE) UI.feedReady = true;
+  if (qs.get("feedReady") === "0") UI.feedReady = false; else if (CAPTURE) UI.feedReady = true; if (CAPTURE && qs.get("myLoading") !== "1") UI.myReady = true;
   if (CAPTURE && qs.get("issueLoading") !== "1") UI.issueReady = new Proxy({}, { get: () => true });
   if (qs.get("wt")) UI.wtIdx = +qs.get("wt");
   if (qs.get("photo") === "1") { UI.report = newReportState(); capturePhotoInit(); }
